@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the table `element_production` and `ThermodynamicDatabase.element_production`: global annual
+  production of each element from U.S. Geological Survey publications, with 54 values and 64 explicit
+  gaps. No calculation reads it, and thermochemical values are unchanged.
 - Add `scripts/animate_periodic_table.py`, which renders looping videos of the periodic table view
   across pH, potential and temperature.
 - State 298.15 K as the reference temperature in the README, and 0 to 100 °C as an approximation.
