@@ -34,17 +34,19 @@ results. `open_dataset` also opens another pourbase SQLite file, and
 
 ## Element production
 
-Annual global production of every element is kept outside the database, one file per production year.
-No calculation reads it.
+The table `element_production` holds the annual global production of every element, one set of rows per
+production year. No calculation reads it.
 
 ```python
 import pourbase as pb
 
-pb.production_years()                       # (2025,)
-iron = {r.symbol: r for r in pb.element_production()}["Fe"]   # the latest year
+database = pb.open_database()
+database.production_years()                                         # (2025,)
+iron = {r.symbol: r for r in database.element_production()}["Fe"]   # the latest year
 print(iron.production_t_per_year, iron.measured_as, iron.value_basis)
 ```
 
 `value_basis` separates reported values and fixed conversions from values with assumptions, proxies and
 models; the [data dictionary](../DATA_DICTIONARY.md#element-production) describes every column.
-`load_element_production(path)` reads and checks a file in the same format, for example a new year.
+`pb.load_element_production(path)` reads and checks a source file, for example a new year, before
+`scripts/add_element_production.py` adds it to the table.

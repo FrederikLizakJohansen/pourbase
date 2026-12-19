@@ -1,9 +1,9 @@
-"""Annual global production of the elements, one file for each production year.
+"""Annual global production of the elements: the records of the table ``element_production``.
 
-Each year is a CSV file ``data/production/element-production-<year>.csv`` in the package, with one
-row for every element: a production in metric tons per year with its source, or an explicit gap.
-A new year is a new file; earlier years stay available. No calculation reads these values, and
-they are separate from the thermochemistry database.
+The table holds one row per element and production year: a production in metric tons per year
+with its source, or an explicit gap. Each year is built from a source file
+``data/production/element-production-<year>.csv`` by ``scripts/add_element_production.py``; a new
+year adds rows and earlier years stay. No calculation reads these values.
 
 The column ``value_basis`` says how a value was obtained:
 
@@ -27,15 +27,15 @@ from __future__ import annotations
 import csv
 import re
 from dataclasses import dataclass, fields
-from functools import lru_cache
-from importlib.resources import files
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 VALUE_BASES = ("reported", "converted", "assumed", "proxy", "modelled", "gap")
 """Every value of ``ElementProduction.value_basis``."""
 
 FILE_PATTERN = re.compile(r"element-production-(\d{4})\.csv")
+"""The name of a source file; the four digits are its production year."""
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,7 @@ class ElementProduction:
 
     atomic_number: int
     symbol: str
+    production_year: int
     production_t_per_year: float | None
     range_low_t_per_year: float | None
     range_high_t_per_year: float | None
@@ -68,44 +69,41 @@ class ElementProduction:
         """True for a reported value or a fixed conversion of one."""
         return self.value_basis in ("reported", "converted")
 
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> ElementProduction:
+        return cls(**{column: row[column] for column in COLUMNS})
+
 
 COLUMNS = tuple(field.name for field in fields(ElementProduction))
+"""The columns of ``element_production``, in order."""
+FILE_COLUMNS = tuple(column for column in COLUMNS if column != "production_year")
+"""The columns of a source file; its name gives the production year."""
 _INTEGERS = {"atomic_number", "reference_year"}
 _REALS = {"production_t_per_year", "range_low_t_per_year", "range_high_t_per_year", "source_value",
           "conversion_factor"}
 
 
-def _directory():
-    return files("pourbase.data").joinpath("production")
-
-
-def production_years() -> tuple[int, ...]:
-    """The production years in the package, oldest first."""
-    names = (entry.name for entry in _directory().iterdir())
-    return tuple(sorted(int(match.group(1)) for name in names if (match := FILE_PATTERN.fullmatch(name))))
-
-
-def element_production(year: int | None = None) -> tuple[ElementProduction, ...]:
-    """Every element's production in ``year``, by atomic number; the latest year by default."""
-    years = production_years()
-    if not years:
-        return ()
-    year = years[-1] if year is None else year
-    if year not in years:
-        raise ValueError(f"no production data for {year}; available: {', '.join(map(str, years))}")
-    return _load_year(year)
-
-
-@lru_cache(maxsize=None)
-def _load_year(year: int) -> tuple[ElementProduction, ...]:
-    entry = _directory().joinpath(f"element-production-{year}.csv")
-    return _parse(entry.read_text(encoding="utf-8").splitlines(), entry.name)
-
-
 def load_element_production(path: str | Path) -> tuple[ElementProduction, ...]:
-    """Read and check a production file in the package's format, for example a new year."""
+    """Read and check a source file, ``element-production-<year>.csv``, for example a new year."""
     path = Path(path)
-    return _parse(path.read_text(encoding="utf-8").splitlines(), path.name)
+    match = FILE_PATTERN.fullmatch(path.name)
+    if match is None:
+        raise ValueError(f"{path.name}: the file name must be element-production-<year>.csv")
+    year = int(match.group(1))
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if tuple(reader.fieldnames or ()) != FILE_COLUMNS:
+            raise ValueError(f"{path.name}: the columns must be {', '.join(FILE_COLUMNS)}")
+        records = tuple(ElementProduction(production_year=year, **{column: _value(column, row[column])
+                                                                   for column in FILE_COLUMNS})
+                        for row in reader)
+    if [record.atomic_number for record in records] != list(range(1, 119)):
+        raise ValueError(f"{path.name}: needs one row for each element, atomic numbers 1 to 118 in order")
+    for record in records:
+        problem = _problem(record)
+        if problem:
+            raise ValueError(f"{path.name}, {record.symbol}: {problem}")
+    return records
 
 
 def _value(column: str, text: str) -> Any:
@@ -114,21 +112,6 @@ def _value(column: str, text: str) -> Any:
     if column in _INTEGERS:
         return int(text)
     return float(text) if column in _REALS else text
-
-
-def _parse(lines: list[str], name: str) -> tuple[ElementProduction, ...]:
-    reader = csv.DictReader(lines)
-    if tuple(reader.fieldnames or ()) != COLUMNS:
-        raise ValueError(f"{name}: the columns must be {', '.join(COLUMNS)}")
-    records = tuple(ElementProduction(**{column: _value(column, row[column]) for column in COLUMNS})
-                    for row in reader)
-    if [record.atomic_number for record in records] != list(range(1, 119)):
-        raise ValueError(f"{name}: needs one row for each element, atomic numbers 1 to 118 in order")
-    for record in records:
-        problem = _problem(record)
-        if problem:
-            raise ValueError(f"{name}, {record.symbol}: {problem}")
-    return records
 
 
 def _problem(record: ElementProduction) -> str | None:

@@ -7,7 +7,9 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QGradient, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import (
+    QBrush, QColor, QFont, QGradient, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
+)
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ..production import ElementProduction
@@ -23,6 +25,12 @@ DEFAULT_YAW, DEFAULT_ELEVATION = -28.0, 38.0
 CAMERA_DISTANCE = 42.0  # perspective strength; larger is flatter
 FADE = 0.3  # share of the raise over which the 2D picture fades out
 HEIGHT_TWEEN_MS = 450
+
+
+def is_dark(fill: QColor, second: QColor | None = None) -> bool:
+    """Whether text on a tile of ``fill``, split with ``second``, reads best in white."""
+    colors = [fill] if second is None else [fill, second]
+    return all(color.alpha() > 200 for color in colors) and sum(c.lightnessF() for c in colors) / len(colors) < 0.42
 
 
 def margin_height(margin_kJ: float | None) -> float:
@@ -232,8 +240,15 @@ class MarginLandscape(QWidget):
         bottom = np.stack((bottom_x, bottom_y), axis=2).tolist()  # plain floats build points much faster
         top = np.stack((top_x, top_y), axis=2).tolist()
         anchors = np.stack((anchor_x, anchor_y), axis=2).tolist()
+        splits = [None] * len(elements)
+        if canvas.second_color_mode:  # the lower-right half of each top face, beyond the diagonal of its square
+            corners = np.array(((HALF, -HALF), (-HALF, HALF), (3 * HALF, 3 * HALF)))
+            split_x, split_y, _ = self._project(view, centres[:, 0:1] + corners[None, :, 0],
+                                                centres[:, 1:2] + corners[None, :, 1], heights[:, None])
+            splits = np.stack((split_x, split_y), axis=2).tolist()
         for index in order.tolist():
-            self._paint_column(painter, elements[index], bottom[index], top[index], bands[index], anchors[index])
+            self._paint_column(painter, elements[index], bottom[index], top[index], bands[index], anchors[index],
+                               splits[index])
         if self.snapshot is not None and t < FADE:
             painter.setOpacity(1 - t / FADE)
             painter.drawPixmap(0, 0, self.snapshot)
@@ -250,7 +265,7 @@ class MarginLandscape(QWidget):
         painter.setBrush(floor)
         painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y, _depth in corners]))
 
-    def _paint_column(self, painter, element, bottom, top, band, anchors) -> None:
+    def _paint_column(self, painter, element, bottom, top, band, anchors, split=None) -> None:
         canvas = self.canvas
         symbol = element.symbol
         fill = canvas._fill(element)
@@ -273,11 +288,27 @@ class MarginLandscape(QWidget):
         elif symbol == self.hovered:
             painter.setPen(QPen(canvas._text_color(), 1.6))
         painter.drawPolygon(top)
+        second = None if empty or split is None else canvas._second_fill(element)
+        if second is not None:
+            outline = QPainterPath()
+            outline.addPolygon(top)
+            outline.closeSubpath()
+            triangle = QPainterPath()
+            triangle.addPolygon(QPolygonF([QPointF(x, y) for x, y in split]))
+            triangle.closeSubpath()
+            painter.fillPath(outline.intersected(triangle), self._style(second, False)[1])
+            painter.save()
+            painter.setClipPath(outline)
+            painter.setPen(QPen(QColor(255, 255, 255, 150), 1))
+            painter.drawLine(QPointF(*split[0]), QPointF(*split[1]))
+            painter.restore()
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPolygon(top)
         self._hits.append((symbol, top))
         size = min(bounds.width(), bounds.height() * 1.5)
         if size < 14:
             return
-        dark_fill = not empty and fill.alpha() > 200 and fill.lightnessF() < 0.42
+        dark_fill = not empty and is_dark(fill, second)
         dimmed = empty or (canvas.highlight_category and element.category != canvas.highlight_category)
         painter.setPen(canvas._muted() if dimmed else QColor("#ffffff" if dark_fill else "#15181c"))
         large = int(size * 0.36)
@@ -342,8 +373,9 @@ class MarginLandscape(QWidget):
                 lines.append(f"Margin: {element.energy_margin_J_mol_metal / 1000:.1f} kJ/mol metal")
             elif element.reason:
                 lines.append(element.reason)
-            if canvas.height_mode == "production":
-                lines += production_lines(canvas.production.get(element.symbol))
+            year = canvas.production_shown()
+            if year is not None:
+                lines += production_lines(canvas.production_of(year).get(element.symbol))
             for index, line in enumerate(lines):
                 painter.setPen(canvas._text_color() if index == 0 else canvas._muted())
                 painter.drawText(QRectF(16, 34 + 18 * index, self.width() / 2, 18), Qt.AlignLeft | Qt.AlignVCenter,

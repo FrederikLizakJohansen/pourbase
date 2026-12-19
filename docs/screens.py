@@ -36,7 +36,7 @@ def shot(widget, name: str) -> None:
 
 
 with mock.patch("pourbase.gui.dft.load_key", return_value=("", "")):
-    from pourbase import MeasuredPoint, SelectionPolicy, production_years
+    from pourbase import MeasuredPoint, SelectionPolicy
     from pourbase.gui.policy_compare import PolicyComparisonDialog
     from pourbase.gui.search import SearchDialog
     from pourbase.gui.sources_dialog import SourcesDialog
@@ -71,17 +71,27 @@ with mock.patch("pourbase.gui.dft.load_key", return_value=("", "")):
         overview.pH.setValue(0.0)
         overview.potential.setValue(1.6)
         window.update_overview()
-        overview.height_by.setCurrentIndex(overview.height_by.findData(max(production_years())))
+        overview.height_by.setCurrentIndex(overview.height_by.findData(max(window.database.production_years())))
         landscape.yaw, landscape.elevation, landscape.zoom = -10.0, 55.0, 0.9
         settle(1500)
         shot(window, "periodic-table-3d-production")
         overview.height_by.setCurrentIndex(overview.height_by.findData("margin"))
         landscape.reset_camera()
+        window.overview.set_3d(False)
+        settle(1300)
+
+        # tiles split by stable species category and annual production, at pH 0 and 1.6 V
+        overview.second_color.setCurrentIndex(overview.second_color.findData(
+            f"production:{max(window.database.production_years())}"))
+        window.overview.canvas.hovered = "Ir"
+        settle(800)
+        shot(window, "periodic-table-split")
+        window.overview.canvas.hovered = None
+        overview.second_color.setCurrentIndex(0)
         overview.pH.setValue(7.0)
         overview.potential.setValue(0.0)
         window.update_overview()
-        window.overview.set_3d(False)
-        settle(1300)
+        settle(800)
 
         # iron: the diagram with a probe, then the other views of the system
         window.open_element("Fe")

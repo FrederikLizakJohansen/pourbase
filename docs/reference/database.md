@@ -20,9 +20,7 @@ The bundled database and its records.
 
 ## Element production
 
-::: pourbase.element_production
-
-::: pourbase.production_years
+`ThermodynamicDatabase.element_production` and `ThermodynamicDatabase.production_years` read the table.
 
 ::: pourbase.load_element_production
 
