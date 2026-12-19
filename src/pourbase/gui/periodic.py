@@ -100,6 +100,13 @@ def paint_lower_half(painter: QPainter, tile: QPainterPath, cell: QRectF, color:
     painter.restore()
 
 
+def fit_popup(box: QComboBox) -> None:
+    """Open the list of ``box`` wide enough for its longest entry, however narrow the box itself is."""
+    view = box.view()
+    scrollbar = view.verticalScrollBar().sizeHint().width()
+    view.setMinimumWidth(view.sizeHintForColumn(0) + 2 * view.frameWidth() + scrollbar)
+
+
 def production_year(mode: str | None) -> int | None:
     """The year of a color mode ``"production:<year>"``; None for any other mode."""
     return int(mode[len(PRODUCTION_PREFIX):]) if mode and mode.startswith(PRODUCTION_PREFIX) else None
@@ -689,7 +696,8 @@ class OverviewPage(QWidget):
         for box in (self.color, self.second_color, self.height_by):
             # as wide as the longest entry when there is room; narrower, with shortened text, when there is not
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-            box.setMinimumWidth(box.fontMetrics().horizontalAdvance("Production 2025") + 36)
+            box.setMinimumWidth(box.fontMetrics().horizontalAdvance("Production") + 34)
+            fit_popup(box)
         controls = QHBoxLayout()
         controls.addWidget(self.pH, 3)
         controls.addSpacing(16)
@@ -769,6 +777,7 @@ class OverviewPage(QWidget):
         index = box.findData(current)
         box.setCurrentIndex(max(index, 0))
         box.blockSignals(False)
+        fit_popup(box)
         if index < 0:
             box.currentIndexChanged.emit(0)
 

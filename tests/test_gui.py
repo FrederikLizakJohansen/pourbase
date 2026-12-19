@@ -460,6 +460,11 @@ class WindowTests(WindowTestCase):
         self.assertEqual(canvas.production_shown(), 2025)
         overview.color.setCurrentIndex(overview.color.findData("production:2025"))
         self.assertIsNone(canvas.second_color_mode)  # the same quantity twice is not split
+        for box in (overview.color, overview.second_color, overview.height_by):  # lists are never shortened
+            box.setMaximumWidth(80)
+            longest = max(box.view().sizeHintForColumn(0), 1)
+            self.assertGreaterEqual(box.view().minimumWidth(), longest)
+            box.setMaximumWidth(16777215)
         overview.color.setCurrentIndex(overview.color.findData("category"))
         overview.second_color.setCurrentIndex(0)
         self.assertEqual((canvas.color_mode, canvas.second_color_mode), ("category", None))
