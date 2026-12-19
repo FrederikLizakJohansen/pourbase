@@ -12,7 +12,7 @@ model and ligands of the [element view](settings.md), so both describe the same 
 |---|---|
 | pH | From −2 to 16 |
 | U, vs SHE or vs RHE | The potential. On the RHE scale it moves with pH |
-| T | The temperature of all elements, 0 to 100 °C. This is the same setting as System → Temperature |
+| T | The temperature of all elements. The data are for 25 °C; 0 to 100 °C is an approximation (see [System → Temperature](settings.md)) |
 | Ligands | Turns the buffered ligands on or off for all elements, here and in the element view |
 | Color by | What the tiles show (see below) |
 | 3D | Raises the table into columns whose height is the stability margin |

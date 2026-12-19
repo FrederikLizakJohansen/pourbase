@@ -154,8 +154,9 @@ changes = pb.compare_policies(pb.open_database(), pb.SelectionPolicy.default(), 
 
 ## Scientific limits
 
-- 1 bar, in water; 0–100 °C, with enthalpies and entropies of formation held at their 298.15 K
-  values. Away from 25 °C, species without entropy data and all ligand species are left out.
+- 298.15 K and 1 bar, in water. Other temperatures between 0 and 100 °C are an approximation that
+  holds enthalpies and entropies of formation at their 298.15 K values. Away from 25 °C, species
+  without entropy data and all ligand species are left out.
 - One conserved metal per calculation; ligands are buffered reservoirs.
 - The Davies model applies up to an ionic strength of 0.1 mol L⁻¹.
 - Differences between experimental and DFT formation energies are diagnostics, not error estimates.
