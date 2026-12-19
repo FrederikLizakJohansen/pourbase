@@ -457,6 +457,12 @@ class WindowTests(WindowTestCase):
         self.assertEqual((canvas.color_mode, canvas.second_color_mode), ("category", "production:2025"))
         self.assertIsNotNone(canvas._second_fill(canvas.elements["Fe"]))
         self.assertEqual(canvas._second_fill(canvas.elements["Cs"]).alpha(), 255)  # a gap
+        gap = canvas.elements["Cs"]
+        canvas.highlight_category = gap.category
+        self.assertEqual(canvas._second_fill(gap).alpha(), 255)
+        canvas.highlight_category = next(key for key in canvas.screen.category_counts if key != gap.category)
+        self.assertEqual(canvas._second_fill(gap).alpha(), round(255 * 0.22))
+        canvas.highlight_category = None
         self.assertEqual(canvas.production_shown(), 2025)
         overview.color.setCurrentIndex(overview.color.findData("production:2025"))
         self.assertIsNone(canvas.second_color_mode)  # the same quantity twice is not split

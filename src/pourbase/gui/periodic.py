@@ -263,8 +263,9 @@ class PeriodicTableCanvas(QWidget):
         if year is not None:
             record = self.production_of(year).get(element.symbol)
             if record is None or record.is_gap:
-                return QColor(128, 128, 128, 255)
-            color = production_color(record.production_t_per_year)
+                color = QColor(128, 128, 128, 255)
+            else:
+                color = production_color(record.production_t_per_year)
         elif mode == "margin" and element.energy_margin_J_mol_metal is not None:
             color = margin_color(element.energy_margin_J_mol_metal / 1000)
         else:
