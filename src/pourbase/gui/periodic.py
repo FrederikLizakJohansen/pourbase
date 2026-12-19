@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from ..inverse import KINDS
 from ..overview import Category, ElementResult, ElementStatus, PeriodicScreen
+from ..production import element_production, production_years
 from .figure_export import install_export_menu
 from .formula import draw_formula, phase_label, pretty_formula
 from .landscape import HEIGHT_TWEEN_MS, MarginLandscape
@@ -32,7 +33,6 @@ CATEGORY_COLORS = {
 }
 COLOR_MODES = {"category": "Stable species category", "margin": "Stability margin",
                "window": "Share of a pH–potential window"}
-HEIGHT_MODES = {"margin": "Height: stability margin", "production": "Height: annual production"}
 UNIT_LABELS = {"log10_molar": "log₁₀ M", "molar": "M", "ppm": "ppm", "wt_percent": "wt %"}
 F_BLOCK_MARKERS = {(5, 2): "57–71", (6, 2): "89–103"}
 CARD_CELLS = ((0, 2), (2, 11))
@@ -97,7 +97,8 @@ class PeriodicTableCanvas(QWidget):
         self.highlight_category: Category | None = None
         self.color_mode = "category"
         self.height_mode = "margin"
-        self.production: dict[str, dict] = {}  # symbol → row of element_production
+        self.production: dict = {}  # symbol → ElementProduction of production_year
+        self.production_year: int | None = None
         self.window: dict | None = None  # symbol → WindowResult of the window search
         self.window_label = ""
         self.dark = False
@@ -126,8 +127,11 @@ class PeriodicTableCanvas(QWidget):
         self.color_mode = mode
         self._redraw()
 
-    def set_height_mode(self, mode: str) -> None:
+    def set_height_mode(self, mode: str, year: int | None = None) -> None:
+        """Columns as tall as the stability margin (``"margin"``) or the production of ``year``."""
         self.height_mode = mode
+        self.production_year = year if mode == "production" else None
+        self.production = {record.symbol: record for record in element_production(year)} if year else {}
         self._redraw()
 
     def set_dark(self, dark: bool) -> None:
@@ -541,11 +545,12 @@ class OverviewPage(QWidget):
         self.view_button.setToolTip("Raise the table into a 3D landscape")
         self.view_button.toggled.connect(self.set_3d)
         self.height_by = QComboBox()
-        for key, label in HEIGHT_MODES.items():
-            self.height_by.addItem(label, key)
-        self.height_by.setToolTip("What the height of the 3D columns shows")
-        self.height_by.currentIndexChanged.connect(
-            lambda _index: self.canvas.set_height_mode(self.height_by.currentData()))
+        self.height_by.addItem("Height: stability margin", "margin")
+        for year in reversed(production_years()):
+            self.height_by.addItem(f"Height: production {year}", year)
+        self.height_by.setToolTip("What the height of the 3D columns shows: the stability margin, or the annual "
+                                  "global production of each element in a year")
+        self.height_by.currentIndexChanged.connect(self._height_changed)
         self.sweep_bar = self._sweep_controls()
         self.sweep_button = QToolButton()
         self.sweep_button.setText("Sweep")
@@ -613,12 +618,12 @@ class OverviewPage(QWidget):
         self.ligand_button.setToolTip("Buffered ligand reservoirs for every element, here and in the element "
                                       "view: " + (", ".join(names) if active else "none"))
 
-    def set_production(self, rows) -> None:
-        """Give the canvas the production rows of the active database; without any, the height stays the margin."""
-        self.canvas.production = {row["symbol"]: row for row in rows}
-        self.height_by.setEnabled(bool(rows))
-        if not rows:
-            self.height_by.setCurrentIndex(self.height_by.findData("margin"))
+    def _height_changed(self, _index: int) -> None:
+        data = self.height_by.currentData()
+        if data == "margin":
+            self.canvas.set_height_mode("margin")
+        else:
+            self.canvas.set_height_mode("production", data)
 
     windowChanged = Signal()
 

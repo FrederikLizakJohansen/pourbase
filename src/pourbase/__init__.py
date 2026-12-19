@@ -63,6 +63,7 @@ from .plotting import (
     plot_official_materials_project_comparison,
     plot_official_materials_project_diagram,
     species_colors, plot_uncertainty)
+from .production import ElementProduction, element_production, load_element_production, production_years
 from .records import SourceReference, SpeciesRecord
 from .scenario import Calculation, Mode, Probe, Scenario, calculate
 from .speciation import SpeciationProfile, dissolved_blend_weights, metal_fraction_grid, plot_speciation_profile, speciation_at, speciation_profile
@@ -96,6 +97,7 @@ __all__ = [
     "ConcentrationSweepEngine",
     "DatabaseSchemaError",
     "DaviesActivityCoefficientModel",
+    "ElementProduction",
     "ElementResult",
     "ElementStatus",
     "EvidenceStatus",
@@ -190,6 +192,9 @@ __all__ = [
     "read_user_species",
     "save_figure",
     "screen_periodic_table",
+    "element_production",
+    "load_element_production",
+    "production_years",
     "select",
     "speciation_at",
     "speciation_profile",

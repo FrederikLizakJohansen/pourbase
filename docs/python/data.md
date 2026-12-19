@@ -31,3 +31,20 @@ calculation = pb.calculate(pb.Scenario("Cu"), database)
 [Your own data](../app/own-data.md) describes the CSV format. Your values are marked `user_supplied` in the
 results. `open_dataset` also opens another pourbase SQLite file, and
 [`dataset_from_csv`](../reference/user-data.md#pourbase.dataset_from_csv) writes a CSV file as a SQLite dataset.
+
+## Element production
+
+Annual global production of every element is kept outside the database, one file per production year.
+No calculation reads it.
+
+```python
+import pourbase as pb
+
+pb.production_years()                       # (2025,)
+iron = {r.symbol: r for r in pb.element_production()}["Fe"]   # the latest year
+print(iron.production_t_per_year, iron.measured_as, iron.value_basis)
+```
+
+`value_basis` separates reported values and fixed conversions from values with assumptions, proxies and
+models; the [data dictionary](../DATA_DICTIONARY.md#element-production) describes every column.
+`load_element_production(path)` reads and checks a file in the same format, for example a new year.

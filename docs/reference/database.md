@@ -17,3 +17,13 @@ The bundled database and its records.
 ::: pourbase.EvidenceStatus
 
 ::: pourbase.ExclusionReason
+
+## Element production
+
+::: pourbase.element_production
+
+::: pourbase.production_years
+
+::: pourbase.load_element_production
+
+::: pourbase.ElementProduction

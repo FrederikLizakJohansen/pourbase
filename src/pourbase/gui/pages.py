@@ -26,6 +26,7 @@ from ..grid import phase_boundary_segments
 from ..inverse import StabilityRegion, stability_region
 from ..measurements import assess_points
 from ..paths import phase_path
+from ..production import COLUMNS as PRODUCTION_COLUMNS, element_production, production_years
 from ..records import PropertyValue, SourceReference, SpeciesRecord
 from ..scenario import Calculation, Probe
 from ..sensitivity import point_outcomes
@@ -40,9 +41,14 @@ from .plots import (
 )
 from .scales import to_scale
 
+SELECTED_NOTE = ("Derived when the database is opened: the recommended value of every species and property under "
+                 "the active selection policy. The file itself stores only the reported values.")
+PRODUCTION_NOTE = ("Annual global production of each element, from a file in the package. It is separate from the "
+                   "thermochemistry database and no calculation reads it.")
+
 PUBLIC_TABLES = (
     "species", "selected_thermochemistry", "reported_thermochemistry", "sources", "phases", "warnings",
-    "computational_fallbacks", "element_coverage", "element_production", "materials_project_matches",
+    "computational_fallbacks", "element_coverage", "materials_project_matches",
     "materials_project_energies", "ligands", "metadata",
 )
 
@@ -721,6 +727,8 @@ class DatabasePage(QWidget):
         self.database = database
         self.tables = QComboBox()
         self.tables.addItems(PUBLIC_TABLES)
+        self._production_tables = {f"element-production-{year}.csv": year for year in production_years()}
+        self.tables.addItems(list(self._production_tables))
         self.tables.currentIndexChanged.connect(lambda _index: self.load())
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Filter rows…")
@@ -738,9 +746,7 @@ class DatabasePage(QWidget):
         self.view.setSortingEnabled(True)
         self.view.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.count = QLabel()
-        self.note = QLabel("Derived when the database is opened: the recommended value of every species and "
-                           "property under the active selection policy. The file itself stores only the "
-                           "reported values.")
+        self.note = QLabel(SELECTED_NOTE)
         self.note.setWordWrap(True)
         self.note.hide()
         row = QHBoxLayout()
@@ -758,11 +764,17 @@ class DatabasePage(QWidget):
         name = self.tables.currentText()
         if name == self._loaded:
             return
-        self.note.setVisible(name == "selected_thermochemistry")
-        with closing(self.database.connect()) as connection:
-            cursor = connection.execute(f'SELECT * FROM "{name}"')
-            columns = [item[0] for item in cursor.description]
-            rows = cursor.fetchall()
+        year = self._production_tables.get(name)
+        self.note.setText(PRODUCTION_NOTE if year else SELECTED_NOTE)
+        self.note.setVisible(year is not None or name == "selected_thermochemistry")
+        if year:
+            columns = list(PRODUCTION_COLUMNS)
+            rows = [tuple(getattr(record, column) for column in columns) for record in element_production(year)]
+        else:
+            with closing(self.database.connect()) as connection:
+                cursor = connection.execute(f'SELECT * FROM "{name}"')
+                columns = [item[0] for item in cursor.description]
+                rows = cursor.fetchall()
         self.model.clear()
         self.model.setHorizontalHeaderLabels(columns)
         for values in rows:

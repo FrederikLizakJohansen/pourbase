@@ -12,6 +12,7 @@ import numpy as np
 import support  # noqa: F401
 from mp_fixtures import PYMATGEN, fake_fetcher
 
+import pourbase as pb
 from pourbase.gui.state import LigandSetting, Session, Settings, SweepSettings
 
 try:
@@ -430,18 +431,17 @@ class WindowTests(WindowTestCase):
         self.wait(lambda: overview.landscape.raise_amount == 1.0)
         self.assertFalse(overview.height_by.isHidden())
         landscape = overview.landscape
-        overview.height_by.setCurrentIndex(overview.height_by.findData("production"))
+        self.assertEqual(overview.height_by.itemData(1), max(pb.production_years()))
+        overview.height_by.setCurrentIndex(overview.height_by.findData(2025))
+        self.assertEqual(overview.canvas.production_year, 2025)
         self.wait(lambda: not landscape._grow.isActive())
         heights = dict(zip(landscape._symbols, landscape._targets))
         self.assertGreater(heights["Fe"], heights["Au"])
         self.assertGreater(heights["Ir"], 0.0)
         self.assertAlmostEqual(heights["Au"], np.log10(3300) / 3)
         self.assertEqual(heights["Cs"], 0.0)
-        overview.set_production(())
-        self.assertEqual(overview.canvas.height_mode, "margin")
-        self.assertFalse(overview.height_by.isEnabled())
-        window.update_overview()
-        self.assertTrue(overview.height_by.isEnabled())
+        overview.height_by.setCurrentIndex(overview.height_by.findData("margin"))
+        self.assertEqual((overview.canvas.height_mode, overview.canvas.production), ("margin", {}))
         overview.set_3d(False)
         self.wait(lambda: overview.stack.currentWidget() is overview.canvas)
         window.pages.setCurrentIndex(1)
@@ -782,6 +782,9 @@ class WindowTests(WindowTestCase):
         window.database_page.tables.setCurrentText("selected_thermochemistry")
         self.assertEqual(window.database_page.proxy.rowCount(), 1788)
         self.assertFalse(window.database_page.note.isHidden())
+        window.database_page.tables.setCurrentText("element-production-2025.csv")
+        self.assertEqual(window.database_page.proxy.rowCount(), 118)
+        self.assertIn("separate from the thermochemistry database", window.database_page.note.text())
 
     def test_copied_code_reproduces_the_diagram_with_policy_and_own_species(self) -> None:
         import pourbase as pb
