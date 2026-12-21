@@ -1,4 +1,4 @@
-"""The margin landscape: the periodic table in 3D, each element a column as tall as its stability margin."""
+"""The margin landscape: the periodic table in 3D, each element a column as tall as its margin or annual production."""
 
 from __future__ import annotations
 
@@ -7,13 +7,17 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QGradient, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import (
+    QBrush, QColor, QFont, QGradient, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
+)
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
+from ..production import ElementProduction
 from .figure_export import install_export_menu
 from .formula import draw_formula, pretty_formula
 
 MAX_MARGIN_KJ = 1000.0  # the top of the height scale
+PRODUCTION_DECADES_PER_PITCH = 3.0  # one tile width of column height is a factor of 1000 in tons
 MAX_HEIGHT = 3.2  # column height at MAX_MARGIN_KJ, in table pitches
 HALF = 0.5 - 0.045  # half the width of a column; the 2D tiles leave the same inset
 RADIUS = 0.12  # corner radius, as on the 2D tiles
@@ -23,11 +27,33 @@ FADE = 0.3  # share of the raise over which the 2D picture fades out
 HEIGHT_TWEEN_MS = 450
 
 
+def is_dark(fill: QColor, second: QColor | None = None) -> bool:
+    """Whether text on a tile of ``fill``, split with ``second``, reads best in white."""
+    colors = [fill] if second is None else [fill, second]
+    return all(color.alpha() > 200 for color in colors) and sum(c.lightnessF() for c in colors) / len(colors) < 0.42
+
+
 def margin_height(margin_kJ: float | None) -> float:
     """Column height for a margin in kJ/mol metal, on the same log scale as the margin colors."""
     if margin_kJ is None:
         return 0.0
     return MAX_HEIGHT * math.log10(1 + max(margin_kJ, 0.0)) / math.log10(1 + MAX_MARGIN_KJ)
+
+
+def production_height(tons: float | None) -> float:
+    """Column height for annual production in metric tons, so 1 kt, 1 Mt and 1 Gt stand 1, 2 and 3 pitches tall."""
+    return 0.0 if tons is None else max(math.log10(tons), 0.0) / PRODUCTION_DECADES_PER_PITCH
+
+
+def production_lines(record: ElementProduction | None) -> list[str]:
+    """Hover text for one element's production."""
+    if record is None:
+        return ["Production: no value"]
+    value = record.production_t_per_year
+    if value is None:
+        return [f"Production: no value. {record.notes}"]
+    amount = f"{value:,.0f}" if value >= 100 else f"{value:g}"
+    return [f"Production: {amount} t/yr ({record.reference_year})", f"{record.measured_as} · {record.value_basis}"]
 
 
 def grid_point(row: int, column: int) -> tuple[float, float]:
@@ -92,12 +118,18 @@ class MarginLandscape(QWidget):
         canvas.redrawn.connect(self.refresh)
 
     # data
+    def _height(self, element) -> float:
+        if self.canvas.height_mode == "production":
+            record = self.canvas.production.get(element.symbol)
+            return production_height(record.production_t_per_year if record else None)
+        margin = element.energy_margin_J_mol_metal
+        return margin_height(None if margin is None else margin / 1000)
+
     def refresh(self) -> None:
         """Take new target heights from the canvas; columns move to them over ``tween_ms``."""
         elements = self.canvas.elements
         symbols = list(elements)
-        targets = np.array([margin_height(None if elements[s].energy_margin_J_mol_metal is None
-                                          else elements[s].energy_margin_J_mol_metal / 1000) for s in symbols])
+        targets = np.array([self._height(elements[s]) for s in symbols])
         if symbols != self._symbols or not self.isVisible():
             self._symbols, self._heights = symbols, targets.copy()
             self._targets = targets
@@ -208,8 +240,15 @@ class MarginLandscape(QWidget):
         bottom = np.stack((bottom_x, bottom_y), axis=2).tolist()  # plain floats build points much faster
         top = np.stack((top_x, top_y), axis=2).tolist()
         anchors = np.stack((anchor_x, anchor_y), axis=2).tolist()
+        splits = [None] * len(elements)
+        if canvas.second_color_mode:  # the lower-right half of each top face, beyond the diagonal of its square
+            corners = np.array(((HALF, -HALF), (-HALF, HALF), (3 * HALF, 3 * HALF)))
+            split_x, split_y, _ = self._project(view, centres[:, 0:1] + corners[None, :, 0],
+                                                centres[:, 1:2] + corners[None, :, 1], heights[:, None])
+            splits = np.stack((split_x, split_y), axis=2).tolist()
         for index in order.tolist():
-            self._paint_column(painter, elements[index], bottom[index], top[index], bands[index], anchors[index])
+            self._paint_column(painter, elements[index], bottom[index], top[index], bands[index], anchors[index],
+                               splits[index])
         if self.snapshot is not None and t < FADE:
             painter.setOpacity(1 - t / FADE)
             painter.drawPixmap(0, 0, self.snapshot)
@@ -226,7 +265,7 @@ class MarginLandscape(QWidget):
         painter.setBrush(floor)
         painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y, _depth in corners]))
 
-    def _paint_column(self, painter, element, bottom, top, band, anchors) -> None:
+    def _paint_column(self, painter, element, bottom, top, band, anchors, split=None) -> None:
         canvas = self.canvas
         symbol = element.symbol
         fill = canvas._fill(element)
@@ -249,11 +288,27 @@ class MarginLandscape(QWidget):
         elif symbol == self.hovered:
             painter.setPen(QPen(canvas._text_color(), 1.6))
         painter.drawPolygon(top)
+        second = None if empty or split is None else canvas._second_fill(element)
+        if second is not None:
+            outline = QPainterPath()
+            outline.addPolygon(top)
+            outline.closeSubpath()
+            triangle = QPainterPath()
+            triangle.addPolygon(QPolygonF([QPointF(x, y) for x, y in split]))
+            triangle.closeSubpath()
+            painter.fillPath(outline.intersected(triangle), self._style(second, False)[1])
+            painter.save()
+            painter.setClipPath(outline)
+            painter.setPen(QPen(QColor(255, 255, 255, 150), 1))
+            painter.drawLine(QPointF(*split[0]), QPointF(*split[1]))
+            painter.restore()
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPolygon(top)
         self._hits.append((symbol, top))
         size = min(bounds.width(), bounds.height() * 1.5)
         if size < 14:
             return
-        dark_fill = not empty and fill.alpha() > 200 and fill.lightnessF() < 0.42
+        dark_fill = not empty and is_dark(fill, second)
         dimmed = empty or (canvas.highlight_category and element.category != canvas.highlight_category)
         painter.setPen(canvas._muted() if dimmed else QColor("#ffffff" if dark_fill else "#15181c"))
         large = int(size * 0.36)
@@ -318,15 +373,22 @@ class MarginLandscape(QWidget):
                 lines.append(f"Margin: {element.energy_margin_J_mol_metal / 1000:.1f} kJ/mol metal")
             elif element.reason:
                 lines.append(element.reason)
+            year = canvas.production_shown()
+            if year is not None:
+                lines += production_lines(canvas.production_of(year).get(element.symbol))
             for index, line in enumerate(lines):
                 painter.setPen(canvas._text_color() if index == 0 else canvas._muted())
                 painter.drawText(QRectF(16, 34 + 18 * index, self.width() / 2, 18), Qt.AlignLeft | Qt.AlignVCenter,
-                                 line)
+                                 painter.fontMetrics().elidedText(line, Qt.ElideRight, int(self.width() / 2)))
         painter.setPen(canvas._muted())
         painter.setFont(self._font(12))
+        height = (f"production {canvas.production_year}, log scale: 1 tile width = ×1000 (1 kt, 1 Mt, 1 Gt), "
+                  "flat = no value"
+                  if canvas.height_mode == "production" else
+                  f"energy margin to the next species, log scale up to {MAX_MARGIN_KJ:g} kJ/mol metal")
         painter.drawText(
             QRectF(16, self.height() - 26, self.width() - 32, 20), Qt.AlignCenter,
-            f"Height: energy margin to the next species, log scale up to {MAX_MARGIN_KJ:g} kJ/mol metal  ·  "
+            f"Height: {height}  ·  "
             "color as in the table  ·  drag to rotate, scroll to zoom, double-click to reset",
         )
         painter.setOpacity(1.0)

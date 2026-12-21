@@ -42,7 +42,7 @@ from .scales import to_scale
 
 PUBLIC_TABLES = (
     "species", "selected_thermochemistry", "reported_thermochemistry", "sources", "phases", "warnings",
-    "computational_fallbacks", "element_coverage", "materials_project_matches",
+    "computational_fallbacks", "element_coverage", "element_production", "materials_project_matches",
     "materials_project_energies", "ligands", "metadata",
 )
 
@@ -760,9 +760,14 @@ class DatabasePage(QWidget):
             return
         self.note.setVisible(name == "selected_thermochemistry")
         with closing(self.database.connect()) as connection:
-            cursor = connection.execute(f'SELECT * FROM "{name}"')
-            columns = [item[0] for item in cursor.description]
-            rows = cursor.fetchall()
+            present = connection.execute("SELECT 1 FROM sqlite_master WHERE name = ? UNION ALL "
+                                         "SELECT 1 FROM sqlite_temp_master WHERE name = ?", (name, name)).fetchone()
+            if present:
+                cursor = connection.execute(f'SELECT * FROM "{name}"')
+                columns = [item[0] for item in cursor.description]
+                rows = cursor.fetchall()
+            else:  # an older file or your own dataset without this table
+                columns, rows = [], []
         self.model.clear()
         self.model.setHorizontalHeaderLabels(columns)
         for values in rows:

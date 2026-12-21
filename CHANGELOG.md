@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Dataset version `1.1.0`.
+
+- Add the table `element_production`: global annual production of each element and production year,
+  built from `data/production/element-production-<year>.csv` by `scripts/add_element_production.py`.
+  The 2025 rows hold 54 values from U.S. Geological Survey publications and 64 explicit gaps. Read it
+  with `ThermodynamicDatabase.element_production` and `production_years`; check a new source file with
+  `load_element_production`. No calculation reads it, and thermochemical values are unchanged.
+- Let the columns of the 3D periodic table show annual production as well as the stability margin.
+- Color the periodic table by annual production, and optionally by a second quantity, which splits each
+  tile and column top along its diagonal.
 - Add `scripts/animate_periodic_table.py`, which renders looping videos of the periodic table view
   across pH, potential and temperature.
 - State 298.15 K as the reference temperature in the README, and 0 to 100 °C as an approximation.

@@ -9,6 +9,7 @@ import math
 import re
 import time
 from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..citations import group_sources
 from ..conversions import express_concentration
+from ..database import ThermodynamicDatabase
 from ..exceptions import DatabaseSchemaError, IncompleteSystemError
 from ..export import diagram_figure, grid_csv, save_figure
 from ..inverse import KINDS, screen_window
@@ -77,6 +79,12 @@ def coarse_preview(scenario: Scenario) -> Scenario:
     return replace(scenario, pH_points=max(scenario.pH_points // 4, 41),
                    U_points=max(scenario.U_points // 4, 41))
 
+
+
+@lru_cache(maxsize=1)
+def _bundled_database() -> ThermodynamicDatabase:
+    """The bundled database, for the element production of a dataset without its own."""
+    return ThermodynamicDatabase.bundled()
 
 class MainWindow(QMainWindow):
     def __init__(self, symbol: str | None = None, settings: QSettings | None = None,
@@ -785,6 +793,11 @@ class MainWindow(QMainWindow):
         database = self.session.database
         self.tasks.submit("window", key, lambda _progress: screen_window(database, **window, **scenario))
 
+    def _production_source(self) -> ThermodynamicDatabase:
+        """The active database for element production, or the bundled one when it has no production table."""
+        database = self.session.database
+        return database if database.production_years() else _bundled_database()
+
     def update_overview(self) -> None:
         settings = self.settings
         try:
@@ -794,6 +807,7 @@ class MainWindow(QMainWindow):
             return
         self.overview.set_ligands(self.database.available_ligands(), settings)
         self.overview.temperature.setValue(settings.temperature_C)  # shown without emitting a change
+        self.overview.set_production_source(self._production_source())
         canvas = self.overview.canvas
         canvas.selected = settings.symbol
         canvas.show_screen(screen)

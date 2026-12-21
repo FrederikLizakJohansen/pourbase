@@ -12,6 +12,7 @@ import numpy as np
 import support  # noqa: F401
 from mp_fixtures import PYMATGEN, fake_fetcher
 
+import pourbase as pb
 from pourbase.gui.state import LigandSetting, Session, Settings, SweepSettings
 
 try:
@@ -420,6 +421,79 @@ class WindowTests(WindowTestCase):
         self.wait(lambda: overview.stack.currentWidget() is overview.canvas)
         window.pages.setCurrentIndex(1)
 
+    def test_the_landscape_height_can_show_annual_production(self) -> None:
+        window = self.window
+        window.pages.setCurrentIndex(0)
+        overview = window.overview
+        window.update_overview()
+        self.assertTrue(overview.height_by.isHidden())
+        overview.set_3d(True)
+        self.wait(lambda: overview.landscape.raise_amount == 1.0)
+        self.assertFalse(overview.height_by.isHidden())
+        landscape = overview.landscape
+        self.assertEqual(overview.height_by.itemData(1), max(pb.open_database().production_years()))
+        overview.height_by.setCurrentIndex(overview.height_by.findData(2025))
+        self.assertEqual(overview.canvas.production_year, 2025)
+        self.wait(lambda: not landscape._grow.isActive())
+        heights = dict(zip(landscape._symbols, landscape._targets))
+        self.assertGreater(heights["Fe"], heights["Au"])
+        self.assertGreater(heights["Ir"], 0.0)
+        self.assertAlmostEqual(heights["Au"], np.log10(3300) / 3)
+        self.assertEqual(heights["Cs"], 0.0)
+        overview.height_by.setCurrentIndex(overview.height_by.findData("margin"))
+        self.assertEqual((overview.canvas.height_mode, overview.canvas.production), ("margin", {}))
+        overview.set_3d(False)
+        self.wait(lambda: overview.stack.currentWidget() is overview.canvas)
+        window.pages.setCurrentIndex(1)
+
+    def test_tiles_can_be_split_by_a_second_color(self) -> None:
+        window = self.window
+        window.pages.setCurrentIndex(0)
+        overview = window.overview
+        window.update_overview()
+        canvas = overview.canvas
+        self.assertIsNone(canvas._second_fill(canvas.elements["Fe"]))
+        overview.second_color.setCurrentIndex(overview.second_color.findData("production:2025"))
+        self.assertEqual((canvas.color_mode, canvas.second_color_mode), ("category", "production:2025"))
+        self.assertIsNotNone(canvas._second_fill(canvas.elements["Fe"]))
+        self.assertEqual(canvas._second_fill(canvas.elements["Cs"]).alpha(), 255)  # a gap
+        gap = canvas.elements["Cs"]
+        canvas.highlight_category = gap.category
+        self.assertEqual(canvas._second_fill(gap).alpha(), 255)
+        canvas.highlight_category = next(key for key in canvas.screen.category_counts if key != gap.category)
+        self.assertEqual(canvas._second_fill(gap).alpha(), round(255 * 0.22))
+        canvas.highlight_category = None
+        self.assertEqual(canvas.production_shown(), 2025)
+        overview.color.setCurrentIndex(overview.color.findData("production:2025"))
+        self.assertIsNone(canvas.second_color_mode)  # the same quantity twice is not split
+        for box in (overview.color, overview.second_color, overview.height_by):  # lists are never shortened
+            box.setMaximumWidth(80)
+            longest = max(box.view().sizeHintForColumn(0), 1)
+            self.assertGreaterEqual(box.view().minimumWidth(), longest)
+            box.setMaximumWidth(16777215)
+        overview.color.setCurrentIndex(overview.color.findData("category"))
+        overview.second_color.setCurrentIndex(0)
+        self.assertEqual((canvas.color_mode, canvas.second_color_mode), ("category", None))
+        window.pages.setCurrentIndex(1)
+
+    def test_a_dataset_without_production_shows_the_bundled_production(self) -> None:
+        import shutil
+        import sqlite3
+        from contextlib import closing
+
+        window = self.window
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "without.sqlite"
+            shutil.copyfile(pb.ThermodynamicDatabase.bundled().path, path)
+            with closing(sqlite3.connect(path)) as connection, connection:
+                connection.execute("DROP TABLE element_production")
+            database = pb.ThermodynamicDatabase(path)
+            self.assertEqual(database.production_years(), ())
+            with mock.patch.object(window.session, "database", database):
+                self.assertEqual(window._production_source().production_years(), (2025,))
+            with mock.patch.object(window.session, "database", window.session.database):
+                self.assertIs(window._production_source(), window.session.database)
+
     def test_the_policy_editor_checks_applies_and_reverts(self) -> None:
         from PySide6.QtWidgets import QMessageBox
 
@@ -756,6 +830,8 @@ class WindowTests(WindowTestCase):
         window.database_page.tables.setCurrentText("selected_thermochemistry")
         self.assertEqual(window.database_page.proxy.rowCount(), 1788)
         self.assertFalse(window.database_page.note.isHidden())
+        window.database_page.tables.setCurrentText("element_production")
+        self.assertEqual(window.database_page.proxy.rowCount(), 118)
 
     def test_copied_code_reproduces_the_diagram_with_policy_and_own_species(self) -> None:
         import pourbase as pb

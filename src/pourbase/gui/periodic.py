@@ -18,7 +18,7 @@ from ..inverse import KINDS
 from ..overview import Category, ElementResult, ElementStatus, PeriodicScreen
 from .figure_export import install_export_menu
 from .formula import draw_formula, phase_label, pretty_formula
-from .landscape import HEIGHT_TWEEN_MS, MarginLandscape
+from .landscape import HEIGHT_TWEEN_MS, MarginLandscape, is_dark, production_lines
 from .widgets import FloatSlider
 
 CATEGORY_COLORS = {
@@ -32,6 +32,8 @@ CATEGORY_COLORS = {
 }
 COLOR_MODES = {"category": "Stable species category", "margin": "Stability margin",
                "window": "Share of a pH–potential window"}
+PRODUCTION_PREFIX = "production:"  # a color mode "production:<year>" colors by that year's production
+LEGEND_ROW = 46  # height of one legend row below the table
 UNIT_LABELS = {"log10_molar": "log₁₀ M", "molar": "M", "ppm": "ppm", "wt_percent": "wt %"}
 F_BLOCK_MARKERS = {(5, 2): "57–71", (6, 2): "89–103"}
 CARD_CELLS = ((0, 2), (2, 11))
@@ -68,6 +70,48 @@ def table_position(atomic_number: int) -> tuple[int, int]:
     raise ValueError(f"Unknown atomic number {atomic_number}")
 
 
+def production_color(tons: float) -> QColor:
+    """Sequential color for annual production on a log scale, 1 t to 10 Gt."""
+    fraction = min(max(math.log10(max(tons, 1.0)) / 10.0, 0.0), 1.0)
+    red, green, blue, _alpha = colormaps["viridis"](0.05 + 0.9 * fraction)
+    return QColor.fromRgbF(red, green, blue)
+
+
+def lower_half(cell: QRectF) -> QPainterPath:
+    """The triangle below the diagonal from the top-right to the bottom-left corner of ``cell``."""
+    triangle = QPainterPath()
+    triangle.moveTo(cell.topRight())
+    triangle.lineTo(cell.bottomRight())
+    triangle.lineTo(cell.bottomLeft())
+    triangle.closeSubpath()
+    return triangle
+
+
+def paint_lower_half(painter: QPainter, tile: QPainterPath, cell: QRectF, color: QColor) -> None:
+    """Fill the lower-right half of a tile with ``color``, with a thin line along the diagonal."""
+    gradient = QLinearGradient(cell.topLeft(), cell.bottomLeft())
+    gradient.setColorAt(0.0, color.lighter(112))
+    gradient.setColorAt(1.0, color.darker(104))
+    painter.fillPath(tile.intersected(lower_half(cell)), QBrush(gradient))
+    painter.save()
+    painter.setClipPath(tile)
+    painter.setPen(QPen(QColor(255, 255, 255, 150), 1))
+    painter.drawLine(cell.topRight(), cell.bottomLeft())
+    painter.restore()
+
+
+def fit_popup(box: QComboBox) -> None:
+    """Open the list of ``box`` wide enough for its longest entry, however narrow the box itself is."""
+    view = box.view()
+    scrollbar = view.verticalScrollBar().sizeHint().width()
+    view.setMinimumWidth(view.sizeHintForColumn(0) + 2 * view.frameWidth() + scrollbar)
+
+
+def production_year(mode: str | None) -> int | None:
+    """The year of a color mode ``"production:<year>"``; None for any other mode."""
+    return int(mode[len(PRODUCTION_PREFIX):]) if mode and mode.startswith(PRODUCTION_PREFIX) else None
+
+
 def margin_color(margin_kJ: float) -> QColor:
     """Sequential color for the energy margin to the next species, 0 to about 100 kJ/mol."""
     fraction = min(max(math.log10(1 + max(margin_kJ, 0.0)) / 2.0, 0.0), 1.0)
@@ -95,6 +139,12 @@ class PeriodicTableCanvas(QWidget):
         self.selected: str | None = None
         self.highlight_category: Category | None = None
         self.color_mode = "category"
+        self.second_color_mode: str | None = None  # splits each tile: second color in the lower-right half
+        self.height_mode = "margin"
+        self.production_source = None  # the database whose element_production the table shows
+        self.production: dict = {}  # symbol → ElementProduction of production_year, for the 3D height
+        self.production_year: int | None = None
+        self._production_years: dict[int, dict] = {}
         self.window: dict | None = None  # symbol → WindowResult of the window search
         self.window_label = ""
         self.dark = False
@@ -120,8 +170,49 @@ class PeriodicTableCanvas(QWidget):
         return None if result is None else result.fraction
 
     def set_color_mode(self, mode: str) -> None:
-        self.color_mode = mode
+        self.set_color_modes(mode, self.second_color_mode)
+
+    def set_color_modes(self, first: str, second: str | None = None) -> None:
+        """Color the tiles by ``first``; with ``second``, split each tile and color its lower-right half by it."""
+        self.color_mode, self.second_color_mode = first, second if second != first else None
         self._redraw()
+
+    def set_height_mode(self, mode: str, year: int | None = None) -> None:
+        """Columns as tall as the stability margin (``"margin"``) or the production of ``year``."""
+        self.height_mode = mode
+        self.production_year = year if mode == "production" else None
+        self.production = self.production_of(year) if mode == "production" else {}
+        self._redraw()
+
+    def set_production_source(self, database) -> None:
+        """Read production from ``database``: symbol → record for each of its years."""
+        if database is self.production_source:
+            return
+        self.production_source = database
+        self._production_years = {}
+        if self.height_mode == "production":
+            self.production = self.production_of(self.production_year)
+        self._redraw()
+
+    def production_shown(self) -> int | None:
+        """The production year that the tiles show by color, or that the 3D columns show by height."""
+        for mode in (self.color_mode, self.second_color_mode):
+            year = production_year(mode)
+            if year is not None:
+                return year
+        return self.production_year
+
+    def production_years(self) -> tuple[int, ...]:
+        return () if self.production_source is None else self.production_source.production_years()
+
+    def production_of(self, year: int | None) -> dict:
+        """symbol → ElementProduction in ``year``; empty when the source has no such year."""
+        if year is None or year not in self.production_years():
+            return {}
+        if year not in self._production_years:
+            records = self.production_source.element_production(year)
+            self._production_years[year] = {record.symbol: record for record in records}
+        return self._production_years[year]
 
     def set_dark(self, dark: bool) -> None:
         self.dark = dark
@@ -138,7 +229,8 @@ class PeriodicTableCanvas(QWidget):
 
     def _layout(self) -> tuple[float, QPointF, float]:
         """Tile pitch, grid origin, and the gap before the f-block rows."""
-        pitch = min((self.width() - 40) / 18.6, (self.height() - 94) / 9.8)
+        legend = LEGEND_ROW if self.second_color_mode else 0
+        pitch = min((self.width() - 40) / 18.6, (self.height() - 94 - legend) / 9.8)
         origin = QPointF((self.width() - 18 * pitch) / 2 + pitch * 0.3, 22 + pitch * 0.35)
         return pitch, origin, pitch * 0.35
 
@@ -155,12 +247,26 @@ class PeriodicTableCanvas(QWidget):
         return QColor("#7d828a" if self.dark else "#8a9099")
 
     def _fill(self, element: ElementResult) -> QColor | None:
+        return self._fill_by(element, self.color_mode)
+
+    def _second_fill(self, element: ElementResult) -> QColor | None:
+        """The color of the lower-right half of a split tile; None without a second color."""
+        return None if self.second_color_mode is None else self._fill_by(element, self.second_color_mode)
+
+    def _fill_by(self, element: ElementResult, mode: str) -> QColor | None:
         if element.category not in CATEGORY_COLORS:
             return None
-        if self.color_mode == "window":
+        if mode == "window":
             fraction = self._window_fraction(element.symbol)
             return QColor(128, 128, 128, 40) if fraction is None else window_color(fraction)
-        if self.color_mode == "margin" and element.energy_margin_J_mol_metal is not None:
+        year = production_year(mode)
+        if year is not None:
+            record = self.production_of(year).get(element.symbol)
+            if record is None or record.is_gap:
+                color = QColor(128, 128, 128, 255)
+            else:
+                color = production_color(record.production_t_per_year)
+        elif mode == "margin" and element.energy_margin_J_mol_metal is not None:
             color = margin_color(element.energy_margin_J_mol_metal / 1000)
         else:
             color = QColor(CATEGORY_COLORS[element.category])
@@ -241,11 +347,14 @@ class PeriodicTableCanvas(QWidget):
             gradient.setColorAt(0.0, fill.lighter(112))
             gradient.setColorAt(1.0, fill.darker(104))
             painter.fillPath(path, QBrush(gradient))
+            second = self._second_fill(element)
+            if second is not None:
+                paint_lower_half(painter, path, cell, second)
             border = fill.darker(135)
             border.setAlpha(fill.alpha())
             painter.setPen(QPen(border, 1))
             dimmed = self.highlight_category and element.category != self.highlight_category
-            dark_fill = fill.alpha() > 200 and fill.lightnessF() < 0.42  # white text on dark tiles
+            dark_fill = is_dark(fill, second)  # white text on dark tiles
             text = self._muted() if dimmed else QColor("#ffffff" if dark_fill else "#15181c")
         else:
             painter.fillPath(path, QColor("#2b2d30" if self.dark else "#f4f5f7"))
@@ -320,6 +429,8 @@ class PeriodicTableCanvas(QWidget):
         painter.drawText(inner.adjusted(pitch * 0.3, 0, 0, 0), Qt.AlignLeft | Qt.AlignTop,
                          element.system or element.symbol)
         lines: list[str | tuple[str, str]] = [element.category.label]
+        if production_year(self.color_mode) or production_year(self.second_color_mode):
+            lines += production_lines(self.production_of(self.production_shown()).get(element.symbol))
         if self.color_mode == "window" and self.window is not None:
             result = self.window.get(element.symbol)
             if result is not None and result.fraction is not None:
@@ -380,58 +491,14 @@ class PeriodicTableCanvas(QWidget):
         provisional = sum(item.status.is_provisional for item in self.elements.values())
         key_text = f"{PROVISIONAL_LABEL}  {provisional}"
         key_width = metrics.horizontalAdvance(key_text) + 40 if provisional else 0.0
-        if self.color_mode == "window":
-            width = min(area.width() * 0.5, 420)
-            bar = QRectF(area.center().x() - width / 2, area.top() + 6, width, 12)
-            for step in range(100):
-                painter.fillRect(QRectF(bar.left() + step * width / 100, bar.top(), width / 100 + 1, bar.height()),
-                                 window_color(step / 99))
-            painter.setPen(self._muted())
-            for value in (0, 25, 50, 75, 100):
-                x = bar.left() + width * value / 100
-                painter.drawText(QRectF(x - 30, bar.bottom() + 2, 60, 16), Qt.AlignCenter, f"{value}%")
-            caption = f"Share of the window: {self.window_label}" if self.window is not None else \
-                "Set a window and a criterion above"
-            painter.drawText(QRectF(bar.left() - 100, bar.bottom() + 18, width + 200, 16), Qt.AlignCenter, caption)
-            x = bar.right() + 36
-        elif self.color_mode == "margin":
-            width = min(area.width() * 0.5, 420)
-            bar = QRectF(area.center().x() - width / 2, area.top() + 6, width, 12)
-            for step in range(100):
-                painter.fillRect(QRectF(bar.left() + step * width / 100, bar.top(), width / 100 + 1, bar.height()),
-                                 margin_color(10 ** (2 * step / 99) - 1))
-            painter.setPen(self._muted())
-            for value in (0, 1, 10, 100):
-                x = bar.left() + width * math.log10(1 + value) / math.log10(101)
-                painter.drawText(QRectF(x - 30, bar.bottom() + 2, 60, 16), Qt.AlignCenter, f"{value}")
-            painter.drawText(QRectF(bar.left(), bar.bottom() + 18, width, 16), Qt.AlignCenter,
-                             "Energy margin to the next species (kJ/mol metal)")
-            x = bar.right() + 36
-        else:
-            counts = self.screen.category_counts
-            chips = [(key, f"{key.label}  {counts[key]}") for key in CATEGORY_COLORS if counts.get(key)]
-            widths = [metrics.horizontalAdvance(text) + 34 for _, text in chips]
-            x = area.center().x() - (sum(widths) + 8 * (len(widths) - 1) + (key_width + 16 if key_width else 0)) / 2
-            for (key, text), width in zip(chips, widths):
-                chip = QRectF(x, area.top() + 4, width, 26)
-                self._chips[key] = chip
-                active = self.highlight_category in (None, key)
-                background = QColor(255, 255, 255, 18) if self.dark else QColor(0, 0, 0, 10)
-                if self.highlight_category == key:
-                    background = QColor(self.palette().highlight().color())
-                    background.setAlpha(60)
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(background)
-                painter.drawRoundedRect(chip, 13, 13)
-                swatch = QColor(CATEGORY_COLORS[key])
-                if not active:
-                    swatch.setAlphaF(0.3)
-                painter.setBrush(swatch)
-                painter.drawEllipse(QRectF(chip.left() + 9, chip.center().y() - 6, 12, 12))
-                painter.setPen(self._text_color() if active else self._muted())
-                painter.drawText(chip.adjusted(27, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
-                x += width + 8
-            x += 8
+        modes = [self.color_mode] + ([self.second_color_mode] if self.second_color_mode else [])
+        x = 0.0
+        for index, mode in enumerate(modes):
+            row = area.translated(0, index * LEGEND_ROW)
+            half = None if len(modes) == 1 else index  # which half of a split tile this row describes
+            end = self._paint_scale(painter, mode, row, metrics, key_width if index == 0 else 0.0, half)
+            if index == 0:
+                x = end
         if provisional:
             chip = QRectF(x, area.top() + 4, key_width, 26)
             painter.setPen(Qt.NoPen)
@@ -442,6 +509,78 @@ class PeriodicTableCanvas(QWidget):
             painter.drawRoundedRect(QRectF(chip.left() + 9, chip.center().y() - 7, 16, 14), 3, 3)
             painter.setPen(self._text_color())
             painter.drawText(chip.adjusted(32, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft, key_text)
+
+    def _paint_half_marker(self, painter: QPainter, x: float, y: float, half: int) -> None:
+        """A small split tile with the half that a legend row describes filled in."""
+        box = QRectF(x, y - 8, 16, 16)
+        tile = QPainterPath()
+        tile.addRoundedRect(box, 3, 3)
+        painter.setPen(QPen(self._muted(), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(tile)
+        triangle = lower_half(box)
+        if half == 0:
+            upper = QPainterPath()
+            upper.addRect(box)
+            triangle = upper.subtracted(triangle)
+        painter.fillPath(tile.intersected(triangle), self._muted())
+
+    def _paint_scale(self, painter: QPainter, mode: str, area: QRectF, metrics: QFontMetricsF, key_width: float,
+                     half: int | None) -> float:
+        """The legend of one color mode in ``area``; returns where the provisional key may start."""
+        year = production_year(mode)
+        if mode in ("window", "margin") or year is not None:
+            width = min(area.width() * 0.5, 420)
+            bar = QRectF(area.center().x() - width / 2, area.top() + 6, width, 12)
+            if half is not None:
+                self._paint_half_marker(painter, bar.left() - 30, bar.center().y(), half)
+            if mode == "window":
+                color, ticks = (lambda t: window_color(t)), [(v / 100, f"{v}%") for v in (0, 25, 50, 75, 100)]
+                caption = f"Share of the window: {self.window_label}" if self.window is not None else \
+                    "Set a window and a criterion above"
+            elif mode == "margin":
+                color = lambda t: margin_color(10 ** (2 * t) - 1)  # noqa: E731
+                ticks = [(math.log10(1 + v) / math.log10(101), f"{v}") for v in (0, 1, 10, 100)]
+                caption = "Energy margin to the next species (kJ/mol metal)"
+            else:
+                color = lambda t: production_color(10 ** (10 * t))  # noqa: E731
+                ticks = [(power / 10, label) for power, label in ((0, "1 t"), (3, "1 kt"), (6, "1 Mt"), (9, "1 Gt"))]
+                caption = f"Annual production in {year}; grey: no value"
+            for step in range(100):
+                painter.fillRect(QRectF(bar.left() + step * width / 100, bar.top(), width / 100 + 1, bar.height()),
+                                 color(step / 99))
+            painter.setPen(self._muted())
+            for position, label in ticks:
+                x = bar.left() + width * position
+                painter.drawText(QRectF(x - 30, bar.bottom() + 2, 60, 16), Qt.AlignCenter, label)
+            painter.drawText(QRectF(bar.left() - 100, bar.bottom() + 18, width + 200, 16), Qt.AlignCenter, caption)
+            return bar.right() + 36
+        counts = self.screen.category_counts
+        chips = [(key, f"{key.label}  {counts[key]}") for key in CATEGORY_COLORS if counts.get(key)]
+        widths = [metrics.horizontalAdvance(text) + 34 for _, text in chips]
+        x = area.center().x() - (sum(widths) + 8 * (len(widths) - 1) + (key_width + 16 if key_width else 0)) / 2
+        if half is not None:
+            self._paint_half_marker(painter, x - 30, area.top() + 17, half)
+        for (key, text), width in zip(chips, widths):
+            chip = QRectF(x, area.top() + 4, width, 26)
+            self._chips[key] = chip
+            active = self.highlight_category in (None, key)
+            background = QColor(255, 255, 255, 18) if self.dark else QColor(0, 0, 0, 10)
+            if self.highlight_category == key:
+                background = QColor(self.palette().highlight().color())
+                background.setAlpha(60)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(background)
+            painter.drawRoundedRect(chip, 13, 13)
+            swatch = QColor(CATEGORY_COLORS[key])
+            if not active:
+                swatch.setAlphaF(0.3)
+            painter.setBrush(swatch)
+            painter.drawEllipse(QRectF(chip.left() + 9, chip.center().y() - 6, 12, 12))
+            painter.setPen(self._text_color() if active else self._muted())
+            painter.drawText(chip.adjusted(27, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
+            x += width + 8
+        return x + 8
 
     def _symbol_at(self, position: QPointF) -> str | None:
         return next((symbol for symbol, cell in self._tiles.items() if cell.contains(position)), None)
@@ -510,8 +649,12 @@ class OverviewPage(QWidget):
         self.temperature = FloatSlider("T", 0.0, 100.0, 25.0, decimals=1, step=5.0, unit="°C", label_width=14)
         self.temperature.setToolTip("Temperature of every element; the same setting as System → Temperature")
         self.color = QComboBox()
+        self.second_color = QComboBox()
+        self.second_color.addItem("No second color", None)
         for key, label in COLOR_MODES.items():
             self.color.addItem(label, key)
+            self.second_color.addItem(label, key)
+        self.second_color.setToolTip("A second quantity: each tile is split, with this color in its lower-right half")
         self.ligand_button = QToolButton()
         self.ligand_button.setText("Ligands: off")
         self.ligand_button.setPopupMode(QToolButton.InstantPopup)
@@ -531,8 +674,13 @@ class OverviewPage(QWidget):
         self.view_button = QToolButton()
         self.view_button.setText("3D")
         self.view_button.setCheckable(True)
-        self.view_button.setToolTip("Raise the table into a 3D landscape of stability margins")
+        self.view_button.setToolTip("Raise the table into a 3D landscape")
         self.view_button.toggled.connect(self.set_3d)
+        self.height_by = QComboBox()
+        self.height_by.addItem("Height: stability margin", "margin")
+        self.height_by.setToolTip("What the height of the 3D columns shows: the stability margin, or the annual "
+                                  "global production of each element in a year")
+        self.height_by.currentIndexChanged.connect(self._height_changed)
         self.sweep_bar = self._sweep_controls()
         self.sweep_button = QToolButton()
         self.sweep_button.setText("Sweep")
@@ -545,6 +693,12 @@ class OverviewPage(QWidget):
         self.reference.currentIndexChanged.connect(lambda _index: self.changed.emit())
         self.temperature.valueChanged.connect(self.temperatureChanged)
         self.color.currentIndexChanged.connect(self._color_mode_changed)
+        self.second_color.currentIndexChanged.connect(self._color_mode_changed)
+        for box in (self.color, self.second_color, self.height_by):
+            # as wide as the longest entry when there is room; narrower, with shortened text, when there is not
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            box.setMinimumWidth(box.fontMetrics().horizontalAdvance("Production") + 34)
+            fit_popup(box)
         controls = QHBoxLayout()
         controls.addWidget(self.pH, 3)
         controls.addSpacing(16)
@@ -554,11 +708,13 @@ class OverviewPage(QWidget):
         controls.addWidget(self.temperature, 2)
         controls.addSpacing(16)
         controls.addWidget(self.ligand_button)
-        controls.addSpacing(16)
+        controls.addSpacing(10)
         controls.addWidget(QLabel("Color by"))
         controls.addWidget(self.color)
-        controls.addSpacing(16)
+        controls.addWidget(self.second_color)
+        controls.addSpacing(10)
         controls.addWidget(self.view_button)
+        controls.addWidget(self.height_by)
         controls.addWidget(self.sweep_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 8)
@@ -569,6 +725,7 @@ class OverviewPage(QWidget):
         layout.addWidget(self.stack, 1)
         self.window_bar.hide()
         self.sweep_bar.hide()
+        self.height_by.hide()
 
     def set_ligands(self, references, settings) -> None:
         """Show the ligand reservoirs of ``settings`` for the ligands in ``references``."""
@@ -597,6 +754,40 @@ class OverviewPage(QWidget):
         self.ligand_button.setText(f"Ligands: {len(names)} on" if active else "Ligands: off")
         self.ligand_button.setToolTip("Buffered ligand reservoirs for every element, here and in the element "
                                       "view: " + (", ".join(names) if active else "none"))
+
+    def set_production_source(self, database) -> None:
+        """Read production from ``database``, and offer each of its years for color and height."""
+        self.canvas.set_production_source(database)
+        years = database.production_years() if database is not None else ()
+        entries = [(f"Production {year}", f"{PRODUCTION_PREFIX}{year}") for year in reversed(years)]
+        for box, fixed in ((self.color, len(COLOR_MODES)), (self.second_color, len(COLOR_MODES) + 1)):
+            self._replace_entries(box, fixed, entries)
+        self._replace_entries(self.height_by, 1, [(f"Height: production {year}", year) for year in reversed(years)])
+
+    @staticmethod
+    def _replace_entries(box: QComboBox, fixed: int, entries: list[tuple[str, object]]) -> None:
+        """Keep the first ``fixed`` entries of ``box`` and follow them with ``entries``; keep the choice if offered."""
+        if [(box.itemText(i), box.itemData(i)) for i in range(fixed, box.count())] == entries:
+            return
+        current = box.currentData()
+        box.blockSignals(True)
+        while box.count() > fixed:
+            box.removeItem(fixed)
+        for label, data in entries:
+            box.addItem(label, data)
+        index = box.findData(current)
+        box.setCurrentIndex(max(index, 0))
+        box.blockSignals(False)
+        fit_popup(box)
+        if index < 0:
+            box.currentIndexChanged.emit(0)
+
+    def _height_changed(self, _index: int) -> None:
+        data = self.height_by.currentData()
+        if data == "margin":
+            self.canvas.set_height_mode("margin")
+        else:
+            self.canvas.set_height_mode("production", data)
 
     windowChanged = Signal()
 
@@ -638,6 +829,7 @@ class OverviewPage(QWidget):
         if self.view_button.isChecked() != on:
             self.view_button.setChecked(on)  # calls back here through toggled
             return
+        self.height_by.setVisible(on)
         self.landscape.snapshot = self.canvas.grab()  # faded into the columns as they rise, and back
         if on:
             self.landscape.refresh()
@@ -737,10 +929,10 @@ class OverviewPage(QWidget):
                 "min_margin_J_mol": self.window_margin.value() * 1000}
 
     def _color_mode_changed(self) -> None:
-        mode = self.color.currentData()
-        self.window_bar.setVisible(mode == "window")
-        self.canvas.set_color_mode(mode)
-        if mode == "window":
+        modes = (self.color.currentData(), self.second_color.currentData())
+        self.window_bar.setVisible("window" in modes)
+        self.canvas.set_color_modes(*modes)
+        if "window" in modes:
             self.windowChanged.emit()
 
     def conditions(self) -> dict[str, object]:

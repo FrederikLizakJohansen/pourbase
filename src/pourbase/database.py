@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .constants import FARADAY_C_MOL
 from .exceptions import DatabaseSchemaError, MetalSystemNotFoundError
+from .production import ElementProduction
 from .models import (
     BufferedComponent,
     EvidenceStatus,
@@ -228,6 +229,33 @@ class ThermodynamicDatabase:
     def element_coverage(self) -> tuple[dict[str, object], ...]:
         """The documented status of every periodic-table position."""
         return self._coverage
+
+    @cached_property
+    def _production(self) -> dict[int, tuple[ElementProduction, ...]]:
+        if not self._evidence_rows("SELECT 1 FROM sqlite_master WHERE type='table' AND name='element_production'"):
+            return {}
+        by_year: dict[int, list[ElementProduction]] = {}
+        for row in self._evidence_rows("SELECT * FROM element_production ORDER BY production_year, atomic_number"):
+            by_year.setdefault(row["production_year"], []).append(ElementProduction.from_row(row))
+        return {year: tuple(records) for year, records in by_year.items()}
+
+    def production_years(self) -> tuple[int, ...]:
+        """The years in ``element_production``, oldest first; empty for a file without the table."""
+        return tuple(sorted(self._production))
+
+    def element_production(self, year: int | None = None) -> tuple[ElementProduction, ...]:
+        """Global annual production of each element in ``year``, the latest by default, or explicit gaps.
+
+        No calculation reads these values. Empty for a file without the table, such as a dataset
+        built from your own CSV file.
+        """
+        if not self._production:
+            return ()
+        year = max(self._production) if year is None else year
+        if year not in self._production:
+            raise ValueError(f"no production data for {year}; available: "
+                             f"{', '.join(map(str, self.production_years()))}")
+        return self._production[year]
 
     @cached_property
     def _ligands(self) -> tuple[LigandReference, ...]:
