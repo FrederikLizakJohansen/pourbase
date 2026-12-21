@@ -167,8 +167,9 @@ Report a wrong value, a missing species or a better source with the
 [data issue form](https://github.com/FrederikLizakJohansen/pourbase/issues/new/choose);
 [CONTRIBUTING.md](CONTRIBUTING.md) describes what to include.
 
-pourbase is released under GPL-3.0. Cite this release ([`CITATION.cff`](CITATION.cff)) and the
-sources of the values you use. [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists the terms of
+pourbase is released under GPL-3.0. Cite the preprint,
+[Formation Energy is All You Need](https://doi.org/10.26434/chemrxiv.15011494/v1)
+([`CITATION.cff`](CITATION.cff)), and the sources of the values you use. [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists the terms of
 the data sources.
 
 ## Acknowledgements

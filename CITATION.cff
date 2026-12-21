@@ -1,12 +1,43 @@
 cff-version: 1.2.0
-message: "If you use this dataset, cite this release and the scientific sources linked from the thermochemistry table."
-title: "Curated Gibbs Energies for Aqueous Metal Species and Crystalline Solids"
-type: dataset
+message: "If you use pourbase, cite the preprint below and the scientific sources linked from the values you use."
+title: "pourbase: a source-linked thermochemical database and Pourbaix diagram calculator"
+type: software
 authors:
   - family-names: "Johansen"
     given-names: "Frederik Lizak"
-version: 1.1.0
+    affiliation: "Department of Chemistry, University of Copenhagen, Denmark"
+    orcid: "https://orcid.org/0000-0002-8049-8624"
+  - family-names: "Westhead"
+    given-names: "Olivia"
+    affiliation: "Department of Chemistry, University of Copenhagen, Denmark"
+  - family-names: "Balamotis"
+    given-names: "Georgios"
+    affiliation: "Metallion Technologies ApS, Denmark"
+    orcid: "https://orcid.org/0009-0008-1911-168X"
+  - family-names: "Sun"
+    given-names: "Jiaze"
+    affiliation: "Department of Materials, Imperial College London, United Kingdom"
+  - family-names: "Tomacruz"
+    given-names: "Jan Goran T."
+    affiliation: "Department of Chemistry, University of Copenhagen, Denmark; Sino-Danish College, University of Chinese Academy of Sciences, Beijing, China; Laboratory of Electrochemical Engineering, Department of Chemical Engineering, University of the Philippines Diliman, Quezon City, Philippines"
+  - family-names: "Stephens"
+    given-names: "Ifan E. L."
+    affiliation: "Department of Materials, Imperial College London, United Kingdom"
+  - family-names: "Andersen"
+    given-names: "Suzanne Zamany"
+    affiliation: "Metallion Technologies ApS, Denmark"
+  - family-names: "Saccoccio"
+    given-names: "Mattia"
+    affiliation: "Metallion Technologies ApS, Denmark"
+    orcid: "https://orcid.org/0000-0002-5365-3158"
+  - family-names: "Scott"
+    given-names: "Soren B."
+    affiliation: "Department of Chemistry, University of Copenhagen, Denmark"
+    orcid: "https://orcid.org/0000-0002-1815-0141"
+version: 0.2.0
+date-released: 2026-12-21
 repository-code: "https://github.com/FrederikLizakJohansen/pourbase"
+url: "https://frederiklizakjohansen.github.io/pourbase/"
 license: GPL-3.0-only
 keywords:
   - Gibbs energy of formation
@@ -17,6 +48,49 @@ keywords:
   - aqueous ions
 abstract: >-
   A source-backed database of 1,788 aqueous, solid, liquid, and gas species across 75
-  supported elemental systems. Version 1.1 provides recommended thermochemistry, retained reported
-  values, source references, explicit evidence gaps, phase identities, selected Materials Project
-  data, annual production of the elements, and an experimental Pourbaix calculation package at 298.15 K and 1 bar.
+  supported elemental systems, with a Pourbaix diagram calculator, Python API, command-line
+  interface and desktop application. The bundled dataset, version 1.1.0, provides recommended
+  thermochemistry at 298.15 K and 1 bar, retained reported values, source references, explicit
+  evidence gaps, phase identities, selected Materials Project data, and annual production of the
+  elements.
+preferred-citation:
+  type: article
+  title: "Formation Energy is All You Need"
+  authors:
+    - family-names: "Johansen"
+      given-names: "Frederik Lizak"
+      affiliation: "Department of Chemistry, University of Copenhagen, Denmark"
+      orcid: "https://orcid.org/0000-0002-8049-8624"
+    - family-names: "Westhead"
+      given-names: "Olivia"
+      affiliation: "Department of Chemistry, University of Copenhagen, Denmark"
+    - family-names: "Balamotis"
+      given-names: "Georgios"
+      affiliation: "Metallion Technologies ApS, Denmark"
+      orcid: "https://orcid.org/0009-0008-1911-168X"
+    - family-names: "Sun"
+      given-names: "Jiaze"
+      affiliation: "Department of Materials, Imperial College London, United Kingdom"
+    - family-names: "Tomacruz"
+      given-names: "Jan Goran T."
+      affiliation: "Department of Chemistry, University of Copenhagen, Denmark; Sino-Danish College, University of Chinese Academy of Sciences, Beijing, China; Laboratory of Electrochemical Engineering, Department of Chemical Engineering, University of the Philippines Diliman, Quezon City, Philippines"
+    - family-names: "Stephens"
+      given-names: "Ifan E. L."
+      affiliation: "Department of Materials, Imperial College London, United Kingdom"
+    - family-names: "Andersen"
+      given-names: "Suzanne Zamany"
+      affiliation: "Metallion Technologies ApS, Denmark"
+    - family-names: "Saccoccio"
+      given-names: "Mattia"
+      affiliation: "Metallion Technologies ApS, Denmark"
+      orcid: "https://orcid.org/0000-0002-5365-3158"
+    - family-names: "Scott"
+      given-names: "Soren B."
+      affiliation: "Department of Chemistry, University of Copenhagen, Denmark"
+      orcid: "https://orcid.org/0000-0002-1815-0141"
+  journal: "ChemRxiv"
+  year: 2026
+  month: 11
+  doi: "10.26434/chemrxiv.15011494/v1"
+  url: "https://doi.org/10.26434/chemrxiv.15011494/v1"
+  notes: "Preprint"

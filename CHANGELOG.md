@@ -15,6 +15,7 @@ Package version `0.2.0`; dataset version `1.1.0`.
 - Add `scripts/animate_periodic_table.py`, which renders looping videos of the periodic table view
   across pH, potential and temperature.
 - State 298.15 K as the reference temperature in the README, and 0 to 100 °C as an approximation.
+- Cite the preprint and all of its authors in `CITATION.cff`.
 
 ## 0.1.0 (2026-10-30)
 
