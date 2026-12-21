@@ -5,7 +5,7 @@ type: dataset
 authors:
   - family-names: "Johansen"
     given-names: "Frederik Lizak"
-version: 1.0.0
+version: 1.1.0
 repository-code: "https://github.com/FrederikLizakJohansen/pourbase"
 license: GPL-3.0-only
 keywords:
@@ -17,6 +17,6 @@ keywords:
   - aqueous ions
 abstract: >-
   A source-backed database of 1,788 aqueous, solid, liquid, and gas species across 75
-  supported elemental systems. Version 1.0 provides recommended thermochemistry, retained reported
+  supported elemental systems. Version 1.1 provides recommended thermochemistry, retained reported
   values, source references, explicit evidence gaps, phase identities, selected Materials Project
-  data, and an experimental Pourbaix calculation package at 298.15 K and 1 bar.
+  data, annual production of the elements, and an experimental Pourbaix calculation package at 298.15 K and 1 bar.

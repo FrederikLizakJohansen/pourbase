@@ -1,7 +1,7 @@
 {
   "metadata": {
     "database_role": "public_release",
-    "dataset_version": "1.0.0",
+    "dataset_version": "1.1.0",
     "freeze_date": "2026-10-06",
     "publication_status": "release_candidate_pending_collaborator_review",
     "reference_pressure_bar": "1.0",

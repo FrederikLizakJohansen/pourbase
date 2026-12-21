@@ -1,6 +1,6 @@
 # Dataset statistics
 
-pourbase dataset 1.0.0, generated from the bundled database by `scripts/dataset_statistics.py`. Machine-readable versions are in [`docs/statistics`](docs/statistics).
+pourbase dataset 1.1.0, generated from the bundled database by `scripts/dataset_statistics.py`. Machine-readable versions are in [`docs/statistics`](docs/statistics).
 
 ## Summary
 

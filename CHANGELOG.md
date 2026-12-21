@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-21)
 
-Dataset version `1.1.0`.
+Package version `0.2.0`; dataset version `1.1.0`.
 
 - Add the table `element_production`: global annual production of each element and production year,
   built from `data/production/element-production-<year>.csv` by `scripts/add_element_production.py`.
